@@ -44,6 +44,24 @@
   }
 
   /**
+   * 导出前排序：日期早→晚；同一天按创建时间早→晚；再同则按名字拼音
+   * （与明细表默认的「按时间先后」顺序一致，方便在 Excel 里直接看）
+   * @param {Array} records
+   * @returns {Array} 新数组，不改原数组
+   */
+  function sortForExport(records) {
+    return records.slice().sort(function (a, b) {
+      var d = String(a.date).localeCompare(String(b.date));
+      if (d !== 0) return d;
+
+      var t = String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+      if (t !== 0) return t;
+
+      return String(a.name).localeCompare(String(b.name), 'zh-Hans-CN');
+    });
+  }
+
+  /**
    * 生成 CSV 文本
    * @param {Array} records
    * @returns {string}
@@ -260,14 +278,14 @@
   }
 
   /**
-   * 导出并触发下载
+   * 导出并触发下载（导出的行按时间先后排序）
    * @param {Array} records
    */
   function exportCSV(records) {
     if (!records || records.length === 0) {
       return { ok: false, message: '当前没有可导出的记录' };
     }
-    download(toCSV(records), '记账本_' + stamp() + '.csv');
+    download(toCSV(sortForExport(records)), '记账本_' + stamp() + '.csv');
     return { ok: true, message: '已导出 ' + records.length + ' 条记录' };
   }
 
@@ -306,6 +324,7 @@
   global.CSV = {
     HEADERS: HEADERS,
     toCSV: toCSV,
+    sortForExport: sortForExport,
     parseCSV: parseCSV,
     rowsToRecords: rowsToRecords,
     export: exportCSV,

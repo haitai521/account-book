@@ -1,5 +1,5 @@
 /* sw.js —— 离线缓存：把页面骨架与脚本缓存下来，断网也能打开 */
-const CACHE = 'account-book-v1';
+const CACHE = 'account-book-v2';
 
 const ASSETS = [
   './',
