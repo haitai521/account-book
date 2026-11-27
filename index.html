@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>记账本 · 收支记录</title>
+  <!-- pwa:start 部署到 https 站点后生效，单文件版会移除这段 -->
+  <meta name="theme-color" content="#2f5aa8">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="记账本">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <!-- pwa:end -->
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo">¥</span>
+        <div class="brand-text">
+          <h1>记账本</h1>
+          <p>按名字与内容记录每一笔收支，同一天同一个人的合并成一行</p>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" id="btn-export" class="btn">导出 CSV</button>
+        <button type="button" id="btn-import" class="btn">导入 CSV</button>
+        <input type="file" id="file-import" accept=".csv,text/csv" hidden>
+        <button type="button" id="btn-clear" class="btn btn-danger-ghost">清空数据</button>
+      </div>
+    </header>
+
+    <div id="storage-banner" class="banner" hidden>
+      当前浏览器禁用了本地存储（如隐私模式），数据只保存在本次页面中，关闭后将丢失。
+    </div>
+
+    <!-- 录入区 -->
+    <section class="card">
+      <form id="record-form" novalidate autocomplete="off">
+        <div class="form-grid">
+          <label class="field">
+            <span class="label">日期</span>
+            <input type="date" name="date" id="field-date">
+            <em class="err" data-err="date"></em>
+          </label>
+
+          <label class="field">
+            <span class="label">名字</span>
+            <input type="text" name="name" id="field-name" list="name-options" placeholder="如：张三" maxlength="30">
+            <datalist id="name-options"></datalist>
+            <em class="err" data-err="name"></em>
+          </label>
+
+          <label class="field">
+            <span class="label">内容</span>
+            <input type="text" name="project" id="field-project" list="project-options" placeholder="如：官网改版" maxlength="50">
+            <datalist id="project-options"></datalist>
+            <em class="err" data-err="project"></em>
+          </label>
+
+          <label class="field">
+            <span class="label">类型</span>
+            <select name="type" id="field-type">
+              <option value="income">收入</option>
+              <option value="expense">支出</option>
+            </select>
+            <em class="err" data-err="type"></em>
+          </label>
+
+          <label class="field">
+            <span class="label">金额</span>
+            <input type="text" name="amount" id="field-amount" inputmode="decimal" placeholder="100 或 +100 / -50">
+            <em class="err" data-err="amount"></em>
+          </label>
+
+          <label class="field field-wide">
+            <span class="label">备注</span>
+            <input type="text" name="note" id="field-note" placeholder="选填，最多 200 字" maxlength="200">
+            <em class="err" data-err="note"></em>
+          </label>
+        </div>
+
+        <div class="form-foot">
+          <p class="hint">金额填 <code>+100</code> 自动记为收入，<code>-50</code> 自动记为支出。</p>
+          <div class="form-buttons">
+            <button type="button" id="btn-cancel" class="btn btn-ghost" hidden>取消编辑</button>
+            <button type="submit" id="btn-submit" class="btn btn-primary">添加记录</button>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <!-- 筛选 / 明细 -->
+    <section class="card">
+      <div class="filters">
+        <label class="filter-field">
+          <span>开始日期</span>
+          <input type="date" id="filter-start">
+        </label>
+        <label class="filter-field">
+          <span>结束日期</span>
+          <input type="date" id="filter-end">
+        </label>
+        <label class="filter-field">
+          <span>名字</span>
+          <select id="filter-name"><option value="">全部</option></select>
+        </label>
+        <label class="filter-field">
+          <span>内容</span>
+          <select id="filter-project"><option value="">全部</option></select>
+        </label>
+        <label class="filter-field">
+          <span>类型</span>
+          <select id="filter-type">
+            <option value="">全部</option>
+            <option value="income">收入</option>
+            <option value="expense">支出</option>
+          </select>
+        </label>
+        <label class="filter-field filter-search">
+          <span>关键字</span>
+          <input type="search" id="filter-keyword" placeholder="名字 / 内容 / 备注">
+        </label>
+        <button type="button" id="btn-reset-filter" class="btn btn-ghost">重置</button>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab is-active" data-tab="detail" role="tab">明细</button>
+        <button type="button" class="tab" data-tab="name" role="tab">按名字汇总</button>
+        <button type="button" class="tab" data-tab="project" role="tab">按内容汇总</button>
+      </div>
+
+      <div class="panel" id="panel-detail">
+        <div class="table-wrap">
+          <table class="table" id="table-detail">
+            <thead>
+              <tr>
+                <th class="sortable" data-sort="date">日期</th>
+                <th class="sortable" data-sort="name">名字</th>
+                <th>内容</th>
+                <th class="sortable num" data-sort="amount">金额</th>
+                <th class="cell-note-td">备注</th>
+                <th class="ops">操作</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-detail"></tbody>
+          </table>
+        </div>
+        <div class="empty" id="empty-detail" hidden></div>
+        <div class="pagination" id="pagination"></div>
+      </div>
+
+      <div class="panel" id="panel-name" hidden>
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>名字</th>
+                <th class="num">笔数</th>
+                <th class="num">收入</th>
+                <th class="num">支出</th>
+                <th class="num">余额</th>
+                <th>状态</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-name"></tbody>
+          </table>
+        </div>
+        <div class="empty" id="empty-name" hidden>当前筛选条件下没有记录</div>
+      </div>
+
+      <div class="panel" id="panel-project" hidden>
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>内容</th>
+                <th class="num">笔数</th>
+                <th class="num">收入</th>
+                <th class="num">支出</th>
+                <th class="num">余额</th>
+                <th>状态</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-project"></tbody>
+          </table>
+        </div>
+        <div class="empty" id="empty-project" hidden>当前筛选条件下没有记录</div>
+      </div>
+    </section>
+
+    <footer class="foot">纯前端实现 · 数据保存在本机浏览器 localStorage</footer>
+  </div>
+
+  <script src="js/storage.js"></script>
+  <script src="js/model.js"></script>
+  <script src="js/validate.js"></script>
+  <script src="js/csv.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/main.js"></script>
+
+  <!-- pwa:start 只有通过 http(s) 打开时才注册 Service Worker -->
+  <script>
+    (function () {
+      if (!('serviceWorker' in navigator)) return;
+      if (!/^https?:$/.test(location.protocol)) return;
+
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('sw.js').then(function (reg) {
+          reg.addEventListener('updatefound', function () {
+            var worker = reg.installing;
+            if (!worker) return;
+            worker.addEventListener('statechange', function () {
+              if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+                console.info('[app] 有新版本，刷新后生效');
+              }
+            });
+          });
+        }).catch(function (err) {
+          console.warn('[app] Service Worker 注册失败', err);
+        });
+      });
+    })();
+  </script>
+  <!-- pwa:end -->
+</body>
+</html>
